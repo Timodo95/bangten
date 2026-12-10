@@ -527,20 +527,21 @@ button.sm {
     height: auto !important;
     margin: 0 !important;
     padding: 0 !important;
-  }
-
-  .a4-page {
-    box-shadow: none;
-    margin: 0 !important;
-    transform: none !important;
+    overflow: hidden;
     break-inside: avoid;
     page-break-inside: avoid;
     break-after: page;
     page-break-after: always;
   }
 
-  .a4-page:last-child {
+  .a4-page-wrap:last-child {
     break-after: auto;
     page-break-after: auto;
+  }
+
+  .a4-page {
+    box-shadow: none;
+    margin: 0 !important;
+    transform: none !important;
   }
 }

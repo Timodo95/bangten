@@ -63,3 +63,30 @@ test('shrinks secondary lines when vertical height overflows', () => {
 
   assert.equal(subEl.style.fontSize, '12.5pt');
 });
+
+test('handles vertical overflow cleanly when subEl and extraEl are null (rack595 mode)', () => {
+  const nameEl = {
+    style: { fontSize: '' },
+    clientWidth: 160,
+    scrollWidth: 100,
+  };
+  const innerEl = {
+    clientHeight: 40,
+    get scrollHeight() {
+      const pt = parseFloat(nameEl.style.fontSize) || 28;
+      return pt * 2.5; // 28*2.5=70 > 40; shrinks to 16pt -> 40 <= 40
+    },
+    querySelector(sel) {
+      return sel === '.tag-name' ? nameEl : null;
+    },
+  };
+
+  fitTagText(innerEl, {
+    autoFitName: true,
+    nameFontSizePt: 28,
+    subFontSizePt: 14,
+    extraFontSizePt: 11,
+  });
+
+  assert.equal(nameEl.style.fontSize, '16pt');
+});

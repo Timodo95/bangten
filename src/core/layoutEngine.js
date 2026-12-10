@@ -41,18 +41,18 @@ export function resolveGridDimensions(settings) {
 
   const cols = Math.max(1, Math.floor(Number(settings?.cols) || 1));
   const rows = Math.max(1, Math.floor(Number(settings?.rows) || 1));
-  const cellWidthMm = (printableW - (cols - 1) * gap) / cols;
-  const cellHeightMm = (printableH - (rows - 1) * gap) / rows;
+  const rawW = (printableW - (cols - 1) * gap) / cols;
+  const rawH = (printableH - (rows - 1) * gap) / rows;
 
   return {
     cols,
     rows,
     perPage: cols * rows,
-    cellWidthMm,
-    cellHeightMm,
+    cellWidthMm: Math.max(1, rawW),
+    cellHeightMm: Math.max(1, rawH),
     pageWidthMm,
     pageHeightMm,
-    fitsOnPage: cellWidthMm > 0 && cellHeightMm > 0,
+    fitsOnPage: rawW > 0 && rawH > 0,
   };
 }
 

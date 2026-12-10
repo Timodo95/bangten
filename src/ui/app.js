@@ -92,8 +92,11 @@ function getFilteredRoster() {
 function applyImportGrid(workbookData, activeSheet) {
   const grid = workbookData.sheets[activeSheet] ?? [];
   const headerRowIndex = guessHeaderRowIndex(grid);
-  const headers = grid[headerRowIndex] ?? [];
-  const mapping = detectColumnMapping(headers);
+  const maxCols = Math.max(0, ...grid.map((r) => r.length));
+  const mapping =
+    headerRowIndex >= 0
+      ? detectColumnMapping(grid[headerRowIndex] ?? [])
+      : { nameCol: maxCols > 0 ? 0 : -1, squadCol: maxCols > 1 ? 1 : -1, unitCol: -1, roleCol: -1 };
   state.importSource = {
     sheetNames: workbookData.sheetNames,
     sheets: workbookData.sheets,
@@ -219,10 +222,12 @@ function renderImportConfig() {
   let mappingHtml = '';
   if (imp) {
     const grid = imp.sheets[imp.activeSheet] ?? [];
-    const headerRow = imp.headerRowIndex >= 0 ? (grid[imp.headerRowIndex] ?? []) : (grid[0] ?? []);
+    const headerRow = imp.headerRowIndex >= 0 ? (grid[imp.headerRowIndex] ?? []) : [];
+    const maxCols = Math.max(headerRow.length, ...grid.map((r) => r.length));
     const colOpts = (selectedIdx) => {
       const none = `<option value="-1" ${selectedIdx === -1 ? 'selected' : ''}>(Không dùng)</option>`;
-      const cols = headerRow.map((lbl, idx) => {
+      const cols = Array.from({ length: maxCols }, (_, idx) => {
+        const lbl = headerRow[idx] ?? '';
         const text = imp.headerRowIndex >= 0 && lbl ? `Cột ${idx + 1}: ${escapeHtml(lbl)}` : `Cột ${idx + 1}`;
         return `<option value="${idx}" ${selectedIdx === idx ? 'selected' : ''}>${text}</option>`;
       });
@@ -576,11 +581,13 @@ function renderControls() {
       <label class="check-item"><input type="checkbox" id="opt-cut-guides" ${s.cutGuides ? 'checked' : ''} /> Hiện nét đứt cắt</label>
     </div>
 
-    ${
-      !layout.fitsOnPage
-        ? `<div class="warn-banner">Kích thước tem hoặc lề đang vượt quá khổ giấy A4. Hãy giảm kích thước hoặc lề giấy.</div>`
-        : `<p class="hint">Mỗi tem: ~${layout.cellWidthMm.toFixed(1)} × ${layout.cellHeightMm.toFixed(1)} mm (${layout.cols}×${layout.rows} = ${layout.perPage} tem/tờ)</p>`
-    }
+    <div id="layout-feedback">
+      ${
+        !layout.fitsOnPage
+          ? `<div class="warn-banner">Kích thước tem hoặc lề đang vượt quá khổ giấy A4. Hãy giảm kích thước hoặc lề giấy.</div>`
+          : `<p class="hint">Mỗi tem: ~${layout.cellWidthMm.toFixed(1)} × ${layout.cellHeightMm.toFixed(1)} mm (${layout.cols}×${layout.rows} = ${layout.perPage} tem/tờ)</p>`
+      }
+    </div>
   `;
 
   secTypo.innerHTML = `
@@ -634,7 +641,11 @@ function renderControls() {
     </div>
     ${
       s.nameFontFamily === 'vnhelvet'
-        ? `<p class="hint">Đang bật chế độ TCVN3 cho font <b>.VnHelvetInsH</b>: chữ sẽ tự chuyển sang mã TCVN3 khi hiển thị và in (cần máy Windows đã cài font .VnHelvetInsH).</p>`
+        ? `${
+            typeof document !== 'undefined' && document.fonts?.check && !document.fonts.check("12px '.VnHelvetInsH'")
+              ? `<div class="warn-banner">Máy này chưa có font <b>.VnHelvetInsH</b> nên bản xem trước/in có thể hiện ký tự lạ. Hãy cài font .VnHelvetInsH hoặc chuyển lại sang <b>Roboto Condensed</b>.</div>`
+              : `<p class="hint">Đang bật chế độ TCVN3 cho font <b>.VnHelvetInsH</b>: chữ tự chuyển sang mã TCVN3 và in hoa để tránh lỗi dấu.</p>`
+          }`
         : ''
     }
   `;
@@ -713,10 +724,12 @@ function renderPreview() {
   const blankTxt = s.blankCount > 0 ? ` + ${s.blankCount} ô trống` : '';
   summaryEl.textContent = `${modeLabel} • ${selectedCount} người${blankTxt} • ${layout.perPage} tem/tờ → ${pages.length} tờ A4`;
 
-  // Update dimension hint without rebuilding inputs when user edits numbers live.
-  const hintEl = document.querySelector('#sec-layout .hint');
-  if (hintEl && layout.fitsOnPage) {
-    hintEl.textContent = `Mỗi tem: ~${layout.cellWidthMm.toFixed(1)} × ${layout.cellHeightMm.toFixed(1)} mm (${layout.cols}×${layout.rows} = ${layout.perPage} tem/tờ)`;
+  // Update dimension hint/warning live without rebuilding numeric inputs.
+  const feedbackEl = document.getElementById('layout-feedback');
+  if (feedbackEl) {
+    feedbackEl.innerHTML = !layout.fitsOnPage
+      ? `<div class="warn-banner">Kích thước tem hoặc lề đang vượt quá khổ giấy A4. Hãy giảm kích thước hoặc lề giấy.</div>`
+      : `<p class="hint">Mỗi tem: ~${layout.cellWidthMm.toFixed(1)} × ${layout.cellHeightMm.toFixed(1)} mm (${layout.cols}×${layout.rows} = ${layout.perPage} tem/tờ)</p>`;
   }
 
   const stage = document.getElementById('preview-stage');
@@ -738,7 +751,8 @@ function renderPreview() {
             return `<div class="tag-cell ${s.cutGuides ? 'cut-guides' : ''}"><div class="tag-box ${borderClass}"><div class="tag-inner"></div></div></div>`;
           }
           const p = cell.person;
-          const rawName = s.uppercaseName ? p.name.toUpperCase() : p.name;
+          // .VnHelvetInsH is all-caps; forcing uppercase avoids U+00AD (lowercase 'ư') disappearing in HTML.
+          const rawName = s.uppercaseName || isTcvn3 ? p.name.toUpperCase() : p.name;
           const displayName = isTcvn3 ? toTcvn3(rawName) : rawName;
 
           let subHtml = '';
@@ -769,10 +783,12 @@ function renderPreview() {
         })
         .join('');
 
+      const safeMarginMm = Math.max(0, Number(s.marginMm) || 0);
+      const safeGapMm = Math.max(0, Number(s.gapMm) || 0);
       return `
         <div class="a4-page-wrap" style="width:${layout.pageWidthMm * state.zoom}mm;height:${layout.pageHeightMm * state.zoom}mm;">
-          <div class="a4-page" style="width:${layout.pageWidthMm}mm;height:${layout.pageHeightMm}mm;padding:${s.marginMm}mm;transform:scale(${state.zoom});transform-origin:top left;">
-            <div class="tag-grid" style="grid-template-columns:repeat(${layout.cols}, ${layout.cellWidthMm}mm);grid-auto-rows:${layout.cellHeightMm}mm;gap:${s.gapMm}mm;">
+          <div class="a4-page" style="width:${layout.pageWidthMm}mm;height:${layout.pageHeightMm}mm;padding:${safeMarginMm}mm;transform:scale(${state.zoom});transform-origin:top left;">
+            <div class="tag-grid" style="grid-template-columns:repeat(${layout.cols}, ${layout.cellWidthMm}mm);grid-auto-rows:${layout.cellHeightMm}mm;gap:${safeGapMm}mm;">
               ${cellsHtml}
             </div>
           </div>
@@ -799,6 +815,11 @@ function init() {
   renderRosterSection();
   renderControls();
   renderPreview();
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    document.fonts.ready.then(() => {
+      renderPreview();
+    });
+  }
 }
 
 init();

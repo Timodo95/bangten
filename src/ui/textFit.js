@@ -21,7 +21,7 @@ export function fitTagText(innerEl, options) {
   }
 
   if (innerEl.clientHeight > 0) {
-    while (innerEl.scrollHeight > innerEl.clientHeight && (subPt > 7 || extraPt > 7)) {
+    while (innerEl.scrollHeight > innerEl.clientHeight && ((subEl && subPt > 7) || (extraEl && extraPt > 7))) {
       if (subEl && subPt > 7) {
         subPt = Math.max(7, subPt - 0.5);
         subEl.style.fontSize = `${subPt}pt`;

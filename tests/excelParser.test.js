@@ -74,3 +74,27 @@ test('parses tab-separated pasted Excel text', () => {
     ['TRẦN NGỌC LONG', 'Tiểu đội 1'],
   ]);
 });
+
+test('decodes UTF-8 CSV buffers without BOM cleanly', () => {
+  const csv = 'Họ và tên,Tiểu đội\nNGUYỄN ANH VŨ,Tiểu đội 1\n';
+  const bytes = new TextEncoder().encode(csv);
+  const { sheetNames, sheets } = readWorkbookSheets(bytes.buffer);
+  assert.equal(sheetNames.length, 1);
+  assert.deepEqual(sheets[sheetNames[0]][0], ['Họ và tên', 'Tiểu đội']);
+  assert.deepEqual(sheets[sheetNames[0]][1], ['NGUYỄN ANH VŨ', 'Tiểu đội 1']);
+});
+
+test('does not false-match multi-keyword banner rows or headerless data rows', () => {
+  const withBanner = [
+    ['ĐƠN VỊ: ĐẠI ĐỘI 1', '', 'TIỂU ĐỘI 1'],
+    ['STT', 'Họ và tên', 'Tiểu đội', 'Đơn vị'],
+    ['1', 'NGUYỄN ANH VŨ', 'Tiểu đội 1', 'Đại đội 1'],
+  ];
+  assert.equal(guessHeaderRowIndex(withBanner), 1);
+
+  const headerless = [
+    ['NGUYỄN ANH VŨ', 'Tiểu đội 1'],
+    ['TRẦN NGỌC LONG', 'Tiểu đội 1'],
+  ];
+  assert.equal(guessHeaderRowIndex(headerless), -1);
+});

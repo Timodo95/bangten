@@ -75,6 +75,18 @@ test('flags fitsOnPage=false safely for oversized or non-positive fixed dimensio
   });
   assert.equal(zeroDim.fitsOnPage, false);
   assert.equal(zeroDim.perPage, 1);
+
+  const hugeMarginGrid = resolveGridDimensions({
+    sizingMode: 'grid',
+    orientation: 'portrait',
+    marginMm: 120,
+    gapMm: 4,
+    cols: 3,
+    rows: 5,
+  });
+  assert.equal(hugeMarginGrid.fitsOnPage, false);
+  assert.ok(hugeMarginGrid.cellWidthMm >= 1);
+  assert.ok(hugeMarginGrid.cellHeightMm >= 1);
 });
 
 test('paginates 47 selected people into 4 A4 pages (15+15+15+2)', () => {
