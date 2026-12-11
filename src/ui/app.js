@@ -9,6 +9,7 @@ import {
 } from '../core/excelParser.js';
 import { resolveGridDimensions, paginateTags } from '../core/layoutEngine.js';
 import { loadModeSettings, saveModeSettings, resetModeSettings } from '../core/presets.js';
+import { buildRosterDocx } from '../core/docxExporter.js';
 import { fitTagText } from './textFit.js';
 
 const DEMO_ROSTER = [
@@ -65,6 +66,25 @@ function updateSettings(patch, rerenderControls = true) {
   renderPreview();
 }
 
+let manualSeq = 0;
+
+function isLocalFontAvailable(fontName) {
+  if (typeof document === 'undefined') return true;
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return true;
+  const sample = 'NGUYỄN ANH VŨ ĐẶNG 0123456789';
+  const measure = (font) => {
+    ctx.font = `48px ${font}`;
+    return ctx.measureText(sample).width;
+  };
+  const quoted = `'${fontName}'`;
+  return (
+    measure(`${quoted}, monospace`) !== measure('monospace') ||
+    measure(`${quoted}, serif`) !== measure('serif')
+  );
+}
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -89,10 +109,14 @@ function getFilteredRoster() {
   });
 }
 
+function maxGridCols(grid) {
+  return grid.reduce((max, r) => Math.max(max, r.length), 0);
+}
+
 function applyImportGrid(workbookData, activeSheet) {
   const grid = workbookData.sheets[activeSheet] ?? [];
   const headerRowIndex = guessHeaderRowIndex(grid);
-  const maxCols = Math.max(0, ...grid.map((r) => r.length));
+  const maxCols = maxGridCols(grid);
   const mapping =
     headerRowIndex >= 0
       ? detectColumnMapping(grid[headerRowIndex] ?? [])
@@ -163,6 +187,7 @@ function buildShell() {
             <label for="zoom-range">Thu phóng:</label>
             <input id="zoom-range" type="range" min="40" max="115" step="5" value="${Math.round(state.zoom * 100)}" />
             <span id="zoom-label">${Math.round(state.zoom * 100)}%</span>
+            <button type="button" id="btn-export-docx">Xuất Word (.docx)</button>
             <button type="button" class="primary" id="btn-print">In / Lưu PDF</button>
           </div>
         </div>
@@ -183,9 +208,32 @@ function buildShell() {
     renderPreview();
   });
 
+  document.getElementById('btn-export-docx').addEventListener('click', exportWordDocx);
+
   document.getElementById('btn-print').addEventListener('click', () => {
     window.print();
   });
+}
+
+function exportWordDocx() {
+  const s = currentSettings();
+  const fittedByIndex = [...document.querySelectorAll('#preview-stage .tag-inner')].map((innerEl) => ({
+    namePt: parseFloat(innerEl.querySelector('.tag-name')?.style.fontSize) || undefined,
+    subPt: parseFloat(innerEl.querySelector('.tag-sub')?.style.fontSize) || undefined,
+    extraPt: parseFloat(innerEl.querySelector('.tag-extra')?.style.fontSize) || undefined,
+  }));
+  const bytes = buildRosterDocx(state.roster, s, { mode: state.mode, fittedByIndex });
+  const blob = new Blob([bytes], {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = state.mode === 'rack595' ? 'tem-ke-595.docx' : 'tem-giuong.docx';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function renderModeTabs() {
@@ -195,7 +243,7 @@ function renderModeTabs() {
     <div class="mode-tabs">
       <button type="button" class="mode-tab ${state.mode === 'bed' ? 'active' : ''}" data-mode="bed">
         Tem giường
-        <small>Tên + Tiểu đội (mặc định 3×5)</small>
+        <small>Tên + Tiểu đội (5×3 cm / tự nhập mm)</small>
       </button>
       <button type="button" class="mode-tab ${state.mode === 'rack595' ? 'active' : ''}" data-mode="rack595">
         Tem kệ giáp 595
@@ -223,7 +271,7 @@ function renderImportConfig() {
   if (imp) {
     const grid = imp.sheets[imp.activeSheet] ?? [];
     const headerRow = imp.headerRowIndex >= 0 ? (grid[imp.headerRowIndex] ?? []) : [];
-    const maxCols = Math.max(headerRow.length, ...grid.map((r) => r.length));
+    const maxCols = Math.max(headerRow.length, maxGridCols(grid));
     const colOpts = (selectedIdx) => {
       const none = `<option value="-1" ${selectedIdx === -1 ? 'selected' : ''}>(Không dùng)</option>`;
       const cols = Array.from({ length: maxCols }, (_, idx) => {
@@ -291,7 +339,11 @@ function renderImportConfig() {
   const dz = document.getElementById('dropzone');
   const fi = document.getElementById('file-input');
   dz.addEventListener('click', () => fi.click());
-  fi.addEventListener('change', (e) => handleFile(e.target.files?.[0]));
+  fi.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    handleFile(file);
+  });
   dz.addEventListener('dragover', (e) => {
     e.preventDefault();
     dz.classList.add('dragover');
@@ -357,6 +409,8 @@ function renderImportConfig() {
       document.getElementById(id).addEventListener('change', (e) => {
         imp.mapping[key] = Number(e.target.value);
         reextractFromImport();
+        const hintEl = sec.querySelector('.hint');
+        if (hintEl) hintEl.textContent = state.statusMsg;
         renderRosterSection();
         renderPreview();
       });
@@ -435,10 +489,11 @@ function renderRosterSection() {
     renderPreview();
   });
   document.getElementById('btn-add-row').addEventListener('click', () => {
+    state.searchQuery = '';
     state.roster.push({
-      id: `manual-${Date.now()}`,
+      id: `manual-${++manualSeq}-${Date.now()}`,
       name: 'NGUYỄN VĂN MỚI',
-      squad: 'Tiểu đội 1',
+      squad: state.filterGroup || 'Tiểu đội 1',
       unit: '',
       role: '',
       selected: true,
@@ -494,6 +549,12 @@ function renderRosterRows() {
       person.squad = e.target.value;
       renderPreview();
     });
+    tr.querySelector('.row-squad').addEventListener('change', () => {
+      const groupSel = document.getElementById('roster-group');
+      if (!groupSel) return;
+      const groups = [...new Set(state.roster.map((p) => p.squad || p.unit).filter(Boolean))];
+      groupSel.innerHTML = `<option value="">Tất cả nhóm</option>${groups.map((g) => `<option value="${escapeHtml(g)}" ${state.filterGroup === g ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}`;
+    });
     tr.querySelector('.btn-del').addEventListener('click', () => {
       state.roster = state.roster.filter((r) => r.id !== id);
       renderRosterSection();
@@ -509,18 +570,18 @@ function renderControls() {
   const secTypo = document.getElementById('sec-typo');
 
   const quickPresetsHtml =
-    state.mode === 'bed'
+    s.sizingMode === 'grid'
       ? `
       <div class="btn-row">
-        <button type="button" class="sm ${s.sizingMode === 'grid' && s.cols === 3 && s.rows === 5 ? 'pill-active' : ''}" data-preset="3x5">3×5 (15/tờ)</button>
-        <button type="button" class="sm ${s.sizingMode === 'grid' && s.cols === 3 && s.rows === 4 ? 'pill-active' : ''}" data-preset="3x4">3×4 (12/tờ)</button>
-        <button type="button" class="sm ${s.sizingMode === 'grid' && s.cols === 2 && s.rows === 4 ? 'pill-active' : ''}" data-preset="2x4">2×4 (8/tờ)</button>
+        <button type="button" class="sm ${s.cols === 3 && s.rows === 5 ? 'pill-active' : ''}" data-preset="3x5">3×5 (15/tờ)</button>
+        <button type="button" class="sm ${s.cols === 3 && s.rows === 4 ? 'pill-active' : ''}" data-preset="3x4">3×4 (12/tờ)</button>
+        <button type="button" class="sm ${s.cols === 2 && s.rows === 4 ? 'pill-active' : ''}" data-preset="2x4">2×4 (8/tờ)</button>
       </div>`
       : `
       <div class="btn-row">
-        <button type="button" class="sm ${s.sizingMode === 'fixed' && s.cellWidthMm === 50 && s.cellHeightMm === 30 ? 'pill-active' : ''}" data-preset="50x30">5×3 cm</button>
-        <button type="button" class="sm ${s.sizingMode === 'fixed' && s.cellWidthMm === 60 && s.cellHeightMm === 30 ? 'pill-active' : ''}" data-preset="60x30">6×3 cm</button>
-        <button type="button" class="sm ${s.sizingMode === 'fixed' && s.cellWidthMm === 50 && s.cellHeightMm === 25 ? 'pill-active' : ''}" data-preset="50x25">5×2.5 cm</button>
+        <button type="button" class="sm ${s.cellWidthMm === 50 && s.cellHeightMm === 30 ? 'pill-active' : ''}" data-preset="50x30">5×3 cm</button>
+        <button type="button" class="sm ${s.cellWidthMm === 60 && s.cellHeightMm === 30 ? 'pill-active' : ''}" data-preset="60x30">6×3 cm</button>
+        <button type="button" class="sm ${s.cellWidthMm === 50 && s.cellHeightMm === 25 ? 'pill-active' : ''}" data-preset="50x25">5×2.5 cm</button>
       </div>`;
 
   secLayout.innerHTML = `
@@ -565,8 +626,8 @@ function renderControls() {
             <div class="field"><label>Số hàng</label><input type="number" id="opt-rows" min="1" max="15" value="${s.rows}" /></div>
           </div>`
         : `<div class="grid-2" style="margin-top:8px;">
-            <div class="field"><label>Rộng tem (mm)</label><input type="number" id="opt-cellw" min="10" max="280" value="${s.cellWidthMm}" /></div>
-            <div class="field"><label>Cao tem (mm)</label><input type="number" id="opt-cellh" min="10" max="280" value="${s.cellHeightMm}" /></div>
+            <div class="field"><label>Dài / Rộng tem (mm)</label><input type="number" id="opt-cellw" min="10" max="280" step="0.5" value="${s.cellWidthMm}" /></div>
+            <div class="field"><label>Cao tem (mm)</label><input type="number" id="opt-cellh" min="10" max="280" step="0.5" value="${s.cellHeightMm}" /></div>
           </div>`
     }
 
@@ -642,7 +703,7 @@ function renderControls() {
     ${
       s.nameFontFamily === 'vnhelvet'
         ? `${
-            typeof document !== 'undefined' && document.fonts?.check && !document.fonts.check("12px '.VnHelvetInsH'")
+            !isLocalFontAvailable('.VnHelvetInsH')
               ? `<div class="warn-banner">Máy này chưa có font <b>.VnHelvetInsH</b> nên bản xem trước/in có thể hiện ký tự lạ. Hãy cài font .VnHelvetInsH hoặc chuyển lại sang <b>Roboto Condensed</b>.</div>`
               : `<p class="hint">Đang bật chế độ TCVN3 cho font <b>.VnHelvetInsH</b>: chữ tự chuyển sang mã TCVN3 và in hoa để tránh lỗi dấu.</p>`
           }`
@@ -678,31 +739,38 @@ function renderControls() {
     });
   });
 
-  const bindNum = (rootEl, selector, key, rerender = false) => {
+  const bindNum = (rootEl, selector, key, min = 0) => {
     const el = rootEl.querySelector(selector);
     if (!el) return;
     el.addEventListener('input', () => {
+      if (el.value.trim() === '') return;
       const val = Number(el.value);
-      if (!Number.isNaN(val)) updateSettings({ [key]: val }, rerender);
+      if (Number.isFinite(val) && val >= min) updateSettings({ [key]: val }, false);
+    });
+    el.addEventListener('blur', () => {
+      const val = Number(el.value);
+      if (el.value.trim() === '' || !Number.isFinite(val) || val < min) {
+        el.value = String(currentSettings()[key]);
+      }
     });
   };
-  bindNum(secLayout, '#opt-cols', 'cols', false);
-  bindNum(secLayout, '#opt-rows', 'rows', false);
-  bindNum(secLayout, '#opt-cellw', 'cellWidthMm', false);
-  bindNum(secLayout, '#opt-cellh', 'cellHeightMm', false);
-  bindNum(secLayout, '#opt-margin', 'marginMm', false);
-  bindNum(secLayout, '#opt-gap', 'gapMm', false);
-  bindNum(secLayout, '#opt-blanks', 'blankCount', false);
+  bindNum(secLayout, '#opt-cols', 'cols', 1);
+  bindNum(secLayout, '#opt-rows', 'rows', 1);
+  bindNum(secLayout, '#opt-cellw', 'cellWidthMm', 1);
+  bindNum(secLayout, '#opt-cellh', 'cellHeightMm', 1);
+  bindNum(secLayout, '#opt-margin', 'marginMm', 0);
+  bindNum(secLayout, '#opt-gap', 'gapMm', 0);
+  bindNum(secLayout, '#opt-blanks', 'blankCount', 0);
 
   secLayout.querySelector('#opt-fill-last').addEventListener('change', (e) => updateSettings({ fillLastPage: e.target.checked }, false));
   secLayout.querySelector('#opt-cut-guides').addEventListener('change', (e) => updateSettings({ cutGuides: e.target.checked }, false));
 
   // Wire typo listeners
   secTypo.querySelector('#opt-name-font').addEventListener('change', (e) => updateSettings({ nameFontFamily: e.target.value }));
-  bindNum(secTypo, '#opt-name-size', 'nameFontSizePt', false);
+  bindNum(secTypo, '#opt-name-size', 'nameFontSizePt', 1);
   const subFontEl = secTypo.querySelector('#opt-sub-font');
   if (subFontEl) subFontEl.addEventListener('change', (e) => updateSettings({ subFontFamily: e.target.value }, false));
-  bindNum(secTypo, '#opt-sub-size', 'subFontSizePt', false);
+  bindNum(secTypo, '#opt-sub-size', 'subFontSizePt', 1);
   secTypo.querySelector('#opt-border').addEventListener('change', (e) => updateSettings({ borderStyle: e.target.value }, false));
   secTypo.querySelector('#opt-upper').addEventListener('change', (e) => updateSettings({ uppercaseName: e.target.checked }, false));
   secTypo.querySelector('#opt-autofit').addEventListener('change', (e) => updateSettings({ autoFitName: e.target.checked }, false));
@@ -731,6 +799,14 @@ function renderPreview() {
       ? `<div class="warn-banner">Kích thước tem hoặc lề đang vượt quá khổ giấy A4. Hãy giảm kích thước hoặc lề giấy.</div>`
       : `<p class="hint">Mỗi tem: ~${layout.cellWidthMm.toFixed(1)} × ${layout.cellHeightMm.toFixed(1)} mm (${layout.cols}×${layout.rows} = ${layout.perPage} tem/tờ)</p>`;
   }
+
+  const presetMatch = s.sizingMode === 'grid' ? `${s.cols}x${s.rows}` : `${s.cellWidthMm}x${s.cellHeightMm}`;
+  document.querySelectorAll('#sec-layout [data-preset]').forEach((btn) => {
+    btn.classList.toggle('pill-active', btn.dataset.preset === presetMatch);
+  });
+
+  const exportBtn = document.getElementById('btn-export-docx');
+  if (exportBtn) exportBtn.disabled = pages.length === 0;
 
   const stage = document.getElementById('preview-stage');
   if (pages.length === 0) {

@@ -7,6 +7,8 @@ function normalizeLabel(text) {
     .replace(/[đĐ]/g, 'd')
     .toLowerCase()
     .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[:.]+$/g, '')
     .trim();
 }
 

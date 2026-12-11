@@ -97,4 +97,14 @@ test('does not false-match multi-keyword banner rows or headerless data rows', (
     ['TRẦN NGỌC LONG', 'Tiểu đội 1'],
   ];
   assert.equal(guessHeaderRowIndex(headerless), -1);
+
+  const punctuatedHeaders = [
+    ['STT.', 'Họ tên:', 'Tiểu đội:'],
+    ['1', 'NGUYỄN ANH VŨ', 'Tiểu đội 1'],
+  ];
+  assert.equal(guessHeaderRowIndex(punctuatedHeaders), 0);
+  assert.deepEqual(
+    detectColumnMapping(punctuatedHeaders[0]),
+    { nameCol: 1, squadCol: 2, unitCol: -1, roleCol: -1 },
+  );
 });

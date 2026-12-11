@@ -393,6 +393,10 @@ button.sm {
   gap: 18px;
 }
 
+.a4-page-wrap {
+  flex-shrink: 0;
+}
+
 .a4-page {
   background: #fff;
   color: #000;
@@ -404,7 +408,7 @@ button.sm {
 
 .tag-grid {
   display: grid;
-  justify-content: start;
+  justify-content: center;
   align-content: start;
 }
 
@@ -539,7 +543,11 @@ button.sm {
     page-break-after: auto;
   }
 
-  .a4-page {
+  .a4-page-wrap {
+  flex-shrink: 0;
+}
+
+.a4-page {
     box-shadow: none;
     margin: 0 !important;
     transform: none !important;

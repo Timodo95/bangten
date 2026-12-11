@@ -17,9 +17,9 @@ function makeMemoryStorage() {
 }
 
 test('provides spec defaults for bed and rack595 modes', () => {
-  assert.equal(DEFAULT_SETTINGS.bed.sizingMode, 'grid');
-  assert.equal(DEFAULT_SETTINGS.bed.cols, 3);
-  assert.equal(DEFAULT_SETTINGS.bed.rows, 5);
+  assert.equal(DEFAULT_SETTINGS.bed.sizingMode, 'fixed');
+  assert.equal(DEFAULT_SETTINGS.bed.cellWidthMm, 50);
+  assert.equal(DEFAULT_SETTINGS.bed.cellHeightMm, 30);
   assert.equal(DEFAULT_SETTINGS.bed.nameFontSizePt, 18);
   assert.equal(DEFAULT_SETTINGS.bed.subFontSizePt, 14);
   assert.equal(DEFAULT_SETTINGS.bed.showSquad, true);
@@ -47,11 +47,11 @@ test('persists bed and rack595 settings independently', () => {
 
 test('merges missing keys and recovers cleanly from corrupt JSON', () => {
   const storage = makeMemoryStorage();
-  storage.setItem('bangten:settings:v1:bed', '{bad-json');
+  storage.setItem('bangten:settings:v2:bed', '{bad-json');
   const recovered = loadModeSettings('bed', storage);
   assert.deepEqual(recovered, DEFAULT_SETTINGS.bed);
 
-  storage.setItem('bangten:settings:v1:rack595', JSON.stringify({ cellWidthMm: 60 }));
+  storage.setItem('bangten:settings:v2:rack595', JSON.stringify({ cellWidthMm: 60 }));
   const merged = loadModeSettings('rack595', storage);
   assert.equal(merged.cellWidthMm, 60);
   assert.equal(merged.cellHeightMm, 30);

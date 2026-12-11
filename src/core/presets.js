@@ -1,15 +1,15 @@
-const STORAGE_PREFIX = 'bangten:settings:v1:';
+const STORAGE_PREFIX = 'bangten:settings:v2:';
 
 export const DEFAULT_SETTINGS = {
   bed: {
-    sizingMode: 'grid',
+    sizingMode: 'fixed',
     orientation: 'portrait',
     cols: 3,
     rows: 5,
-    cellWidthMm: 60,
-    cellHeightMm: 52,
-    marginMm: 10,
-    gapMm: 4,
+    cellWidthMm: 50,
+    cellHeightMm: 30,
+    marginMm: 8,
+    gapMm: 3,
     showSquad: true,
     showRole: false,
     showUnit: false,
